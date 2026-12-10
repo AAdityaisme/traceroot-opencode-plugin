@@ -1,3 +1,4 @@
+import type { Settings } from "./config.js";
 import type { HostEvent } from "./host.js";
 
 /** OpenCode's structured error (session.*.failed). */
@@ -35,7 +36,8 @@ export type ToolCall = {
   endedAt?: number;
   output?: string;
   error?: HostError;
-  executed?: boolean;
+  /** OpenCode's `executed`: the model provider ran the tool, not OpenCode. */
+  providerExecuted?: boolean;
 };
 
 export type Terminal =
@@ -51,12 +53,19 @@ export type Turn = {
   startedAt: number;
   prompts: string[];
   steps: Map<string, Step>;
+  /** By step and call id: a provider can reuse a call id in a later step. */
   tools: Map<string, ToolCall>;
   terminal?: Terminal;
+  /**
+   * Set by the capture: the settings merged (strictest wins) from each directory the execution ran
+   * in where the plugin was running, and the directories it ran in where the plugin was not running yet.
+   */
+  directories?: { settings?: Settings; settled: Set<string>; pending: Set<string> };
 };
 
 export const SUBSCRIBED_TYPES = [
   "session.created",
+  "session.moved",
   "session.inbox.enqueued",
   "session.inbox.delivered",
   "session.execution.started",
@@ -79,8 +88,11 @@ type SessionState = {
   inbox: Map<string, string>;
   /** Prompts delivered while no execution was open; they belong to the next one. */
   waiting: string[];
-  /** Tool names seen before their call event, keyed by call id. */
+  /** Tool names seen before their call event, by step and call id. */
   toolNames: Map<string, string>;
+  /** Events seen for this session, and that count and the end of its open execution's last interim version. */
+  events: number;
+  interim?: { events: number; at: number };
 };
 
 // Bounds on what one session keeps between events. Prompts waiting for delivery
@@ -131,7 +143,7 @@ export class TurnAssembler {
     let s = this.sessions.get(id);
     if (!s) {
       if (this.sessions.size >= MAX_SESSIONS) this.evictIdle();
-      s = { inbox: new Map(), waiting: [], toolNames: new Map() };
+      s = { inbox: new Map(), waiting: [], toolNames: new Map(), events: 0 };
       this.sessions.set(id, s);
     }
     return s;
@@ -152,6 +164,7 @@ export class TurnAssembler {
     const sessionID = str(data.sessionID);
     if (!sessionID) return undefined;
     const s = this.session(sessionID);
+    s.events += 1;
     const turn = s.open;
     const at = event.created;
 
@@ -192,15 +205,28 @@ export class TurnAssembler {
 
     if (!turn) return undefined;
     const stepId = str(data.assistantMessageID);
+    const toolKey = stepId && str(data.id) ? `${stepId}:${str(data.id)}` : undefined;
 
     switch (event.type) {
       case "session.step.started": {
         if (!stepId) return undefined;
         const model = asData(data.model);
+        const ref = str(model.id) ? { id: str(model.id)!, providerID: str(model.providerID) ?? "", variant: str(model.variant) } : undefined;
+        const known = turn.steps.get(stepId);
+        if (known) {
+          // A retry before any output starts the same step again: it keeps its first start and
+          // retry count. After a failed attempt, the outcome comes from the attempt that ends it.
+          known.model = ref ?? known.model;
+          known.agent = str(data.agent) ?? known.agent;
+          if (known.error) {
+            Object.assign(known, { endedAt: undefined, tokens: undefined, finish: undefined, rawFinish: undefined, error: undefined });
+          }
+          return undefined;
+        }
         turn.steps.set(stepId, {
           id: stepId,
           startedAt: num(data.started) ?? at,
-          model: str(model.id) ? { id: str(model.id)!, providerID: str(model.providerID) ?? "", variant: str(model.variant) } : undefined,
+          model: ref,
           agent: str(data.agent),
           texts: new Map(),
           retries: 0,
@@ -230,38 +256,48 @@ export class TurnAssembler {
         return undefined;
       }
       case "session.tool.input.started": {
-        const id = str(data.id);
         const name = str(data.name);
-        if (id && name) {
-          const known = turn.tools.get(id);
+        if (toolKey && name) {
+          const known = turn.tools.get(toolKey);
           if (known) known.name = name;
-          else s.toolNames.set(id, name);
+          else s.toolNames.set(toolKey, name);
         }
         return undefined;
       }
       case "session.tool.called": {
-        const id = str(data.id);
-        if (!id || !stepId) return undefined;
-        const name = s.toolNames.get(id);
-        s.toolNames.delete(id);
-        turn.tools.set(id, {
-          id, stepId, name, input: data.input, startedAt: at, executed: typeof data.executed === "boolean" ? data.executed : undefined,
+        if (!toolKey || !stepId) return undefined;
+        const name = s.toolNames.get(toolKey);
+        s.toolNames.delete(toolKey);
+        turn.tools.set(toolKey, {
+          id: str(data.id)!, stepId, name, input: data.input, startedAt: at,
+          providerExecuted: typeof data.executed === "boolean" ? data.executed : undefined,
         });
         return undefined;
       }
       case "session.tool.success":
       case "session.tool.failed": {
-        const id = str(data.id);
-        const tool = id ? turn.tools.get(id) : undefined;
+        const tool = toolKey ? turn.tools.get(toolKey) : undefined;
         if (!tool) return undefined;
         tool.endedAt = at;
         tool.output = textOf(data.content);
-        if (typeof data.executed === "boolean") tool.executed = data.executed;
+        if (typeof data.executed === "boolean") tool.providerExecuted = data.executed;
         if (event.type === "session.tool.failed") tool.error = hostError(data.error);
         return undefined;
       }
     }
     return undefined;
+  }
+
+  /** The execution `sessionID` has in progress, if any. */
+  openTurn(sessionID: string): Turn | undefined {
+    return this.sessions.get(sessionID)?.open;
+  }
+
+  /** Every execution in progress. */
+  openTurns(): Turn[] {
+    const turns: Turn[] = [];
+    for (const s of this.sessions.values()) if (s.open) turns.push(s.open);
+    return turns;
   }
 
   private close(s: SessionState, turn: Turn | undefined, terminal: Terminal): Turn | undefined {
@@ -276,12 +312,16 @@ export class TurnAssembler {
    * Every open execution as it stands, ended as interrupted by shutdown at `at`.
    * The executions stay open: if the process keeps running (OpenCode reloads the
    * plugin when its options change), they go on and are sent again when they end,
-   * under the same ids, which replaces this interim version.
+   * under the same ids, which replaces this interim version. An execution with no
+   * event since its last interim version keeps that version's end, so sending it
+   * again (the last one may not have been delivered) does not lengthen it.
    */
   openTurnsEndedAt(at: number): Turn[] {
     const turns: Turn[] = [];
     for (const s of this.sessions.values()) {
-      if (s.open) turns.push({ ...s.open, terminal: { kind: "interrupted", at, reason: "shutdown", synthesized: true } });
+      if (!s.open) continue;
+      if (s.interim?.events !== s.events) s.interim = { events: s.events, at };
+      turns.push({ ...s.open, terminal: { kind: "interrupted", at: s.interim.at, reason: "shutdown", synthesized: true } });
     }
     return turns;
   }

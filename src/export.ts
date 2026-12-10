@@ -9,7 +9,10 @@ import { PLUGIN_NAME, PLUGIN_VERSION } from "./version.js";
 export type Transport = (url: string, init: { body: Uint8Array; headers: Record<string, string>; signal: AbortSignal }) => Promise<number>;
 
 export const fetchTransport: Transport = async (url, init) => {
-  const response = await fetch(url, { method: "POST", body: init.body as Uint8Array<ArrayBuffer>, headers: init.headers, signal: init.signal });
+  // A redirect is not followed: its target's answer is not TraceRoot accepting the turn.
+  const response = await fetch(url, {
+    method: "POST", body: init.body as Uint8Array<ArrayBuffer>, headers: init.headers, signal: init.signal, redirect: "manual",
+  });
   // Read the body so the connection is released.
   await response.arrayBuffer().catch(() => undefined);
   return response.status;
@@ -33,7 +36,9 @@ export const DEFAULT_LIMITS: SenderLimits = {
   maxSpansPerRequest: 1024,
   maxRequestBytes: 12 * 1024 * 1024,
   attemptTimeoutMs: 5_000,
-  retryDelaysMs: [2_000, 6_000],
+  // Both below the 5 s after which common servers close an idle connection, so a retry does
+  // not reuse a connection the server is closing.
+  retryDelaysMs: [2_000, 4_000],
   maxQueuedTurns: 20,
   maxQueuedBytes: 32 * 1024 * 1024,
 };
@@ -58,22 +63,30 @@ export class Sender {
   private readonly queue: Job[] = [];
   private queuedBytes = 0;
   private running?: Promise<void>;
-  private closing = false;
+  /** Aborted when shutdown starts: refuses new turns and cancels retry delays. */
+  private readonly closing = new AbortController();
   /** Aborted at the shutdown deadline: cancels every outstanding request. */
   private readonly hardStop = new AbortController();
-  /** Aborted when shutdown starts: cancels retry delays. */
-  private readonly wake = new AbortController();
 
   constructor(
     private readonly log: Logger,
     private readonly transport: Transport = fetchTransport,
     private readonly limits: SenderLimits = DEFAULT_LIMITS,
     private readonly now: () => number = Date.now,
+    /**
+     * Sending starts once this settles: the previous capture's final sends in this process,
+     * so the complete version of a turn never reaches TraceRoot before its interim version.
+     */
+    private readonly startAfter: Promise<void> = Promise.resolve(),
   ) {}
 
   /** Queues a turn's spans. Returns false when the sender is shutting down or the turn could not be serialized. */
   enqueue(destination: Destination, traceId: string, spans: ReadableSpan[]): boolean {
-    if (this.closing || spans.length === 0) return false;
+    if (spans.length === 0) return false;
+    if (this.closing.signal.aborted) {
+      this.log.warn("closing", `trace ${traceId} ended after shutdown started; it was not sent`);
+      return false;
+    }
     const batches: Batch[] = [];
     for (const group of splitBySize(spans, this.limits.maxRequestBytes, this.limits.maxSpansPerRequest)) {
       const body = ProtobufTraceSerializer.serializeRequest(group);
@@ -105,13 +118,13 @@ export class Sender {
   }
 
   private async run(): Promise<void> {
+    await this.startAfter.catch(() => undefined);
     while (this.queue.length > 0 && !this.hardStop.signal.aborted) {
       const job = this.queue[0]!;
       const outcome = await this.attempt(job);
       if (this.hardStop.signal.aborted) break;
       if (outcome === "retry" && job.attempts <= this.limits.retryDelaysMs.length) {
-        const delay = this.closing ? 0 : this.limits.retryDelaysMs[job.attempts - 1]!;
-        await sleep(delay, this.wake.signal);
+        await sleep(this.limits.retryDelaysMs[job.attempts - 1]!, this.closing.signal);
         continue;
       }
       this.queue.shift();
@@ -153,6 +166,10 @@ export class Sender {
         this.log.warn(`http:${status}`, `TraceRoot answered HTTP ${status} for trace ${job.traceId}; attempt ${job.attempts}`);
         return "retry";
       }
+      if (status >= 300 && status < 400) {
+        this.log.warn("redirect", `TraceRoot answered with a redirect (HTTP ${status}), which is not followed: set the host URL to the TraceRoot API address, for example its https:// address. Trace ${job.traceId} was dropped`);
+        return "rejected";
+      }
       this.log.warn(`http:${status}`, `TraceRoot rejected trace ${job.traceId} with HTTP ${status}; it was dropped`);
       return "rejected";
     }
@@ -165,18 +182,15 @@ export class Sender {
    * skipped once shutdown starts.
    */
   async shutdown(deadline: number): Promise<void> {
-    this.closing = true;
-    this.wake.abort();
+    this.closing.abort();
     // Stop sending early enough that aborting and settling also fit before the deadline.
     const sendFor = deadline - ABORT_MARGIN_MS - this.now();
-    if (this.running && sendFor > 0) {
-      await Promise.race([this.running, sleep(sendFor)]);
-    }
+    if (this.running && sendFor > 0) await within(this.running, sendFor);
     if (this.queue.length > 0) {
       this.hardStop.abort();
       this.log.warn("shutdown", `shutdown deadline reached: ${this.queue.length} trace(s) not delivered`);
       // The aborted request settles at once; wait for it so nothing is sent after return.
-      if (this.running) await Promise.race([this.running, sleep(Math.max(0, deadline - this.now()))]);
+      if (this.running) await within(this.running, Math.max(0, deadline - this.now()));
     }
   }
 
@@ -213,6 +227,12 @@ function linked(parent: AbortSignal, timeoutMs: number): { signal: AbortSignal; 
       parent.removeEventListener("abort", onAbort);
     },
   };
+}
+
+/** Waits for `promise`, at most `ms`; leaves no timer behind when `promise` settles first. */
+async function within(promise: Promise<void>, ms: number): Promise<void> {
+  const settled = new AbortController();
+  await Promise.race([promise.finally(() => settled.abort()), sleep(ms, settled.signal)]);
 }
 
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {
