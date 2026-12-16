@@ -30,14 +30,24 @@ function envValue(env: Env, ...keys: string[]): string | undefined {
   return undefined;
 }
 
-/** true, false, or undefined when the value is not a recognizable flag. */
+/** true, false, or undefined when the value is not a recognizable flag. JSON options can use the numbers 1 and 0. */
 export function flag(value: unknown): boolean | undefined {
-  if (value === true || value === false) return value;
+  if (value === true || value === 1) return true;
+  if (value === false || value === 0) return false;
   if (typeof value !== "string") return undefined;
   const v = value.trim().toLowerCase();
   if (["1", "true", "yes", "on"].includes(v)) return true;
   if (["0", "false", "no", "off"].includes(v)) return false;
   return undefined;
+}
+
+/**
+ * Whether a switch is set to off. Someone who sets a value the plugin cannot read, such as
+ * "disabled", wants something other than the default, so that counts as off too.
+ */
+function isOff(value: unknown): boolean {
+  if (value === undefined || (typeof value === "string" && value.trim() === "")) return false;
+  return flag(value) !== true;
 }
 
 function positiveInt(value: unknown): number | undefined {
@@ -71,25 +81,23 @@ export function ignoredRoutingOptions(options: Readonly<Record<string, unknown>>
 
 /**
  * Settings for one directory. `optionSets` holds the plugin options of every live
- * plugin instance for that directory. The strictest value wins: an explicit false
+ * plugin instance for that directory. The strictest value wins: anything but a true
  * anywhere turns tracing or content capture off, and the smallest character
  * limit applies. Tracing needs an explicit true somewhere and an API key.
  */
 export function resolveSettings(
   env: Env, optionSets: ReadonlyArray<Readonly<Record<string, unknown>>>, hasKey: boolean,
 ): Settings {
-  const enabledValues = [flag(env.TRACE_TO_TRACEROOT), ...optionSets.map((o) => flag(o.enabled))];
-  const contentValues = [
-    flag(env.TRACEROOT_OPENCODE_CAPTURE_CONTENT), flag(env.TRACEROOT_CAPTURE_CONTENT), ...optionSets.map((o) => flag(o.captureContent)),
-  ];
+  const enabledValues = [env.TRACE_TO_TRACEROOT, ...optionSets.map((o) => o.enabled)];
+  const contentValues = [env.TRACEROOT_OPENCODE_CAPTURE_CONTENT, env.TRACEROOT_CAPTURE_CONTENT, ...optionSets.map((o) => o.captureContent)];
   const limits = [positiveInt(env.TRACEROOT_OPENCODE_MAX_CHARS), ...optionSets.map((o) => positiveInt(o.maxChars))]
     .filter((n): n is number => n !== undefined);
   const debugValues = [flag(env.TRACEROOT_OPENCODE_DEBUG), ...optionSets.map((o) => flag(o.debug))];
   const optionEnvironment = optionSets.map((o) => o.environment).find((v): v is string => typeof v === "string" && v !== "");
 
   return {
-    enabled: hasKey && !enabledValues.includes(false) && enabledValues.includes(true),
-    captureContent: !contentValues.includes(false),
+    enabled: hasKey && !enabledValues.some(isOff) && enabledValues.some((v) => flag(v) === true),
+    captureContent: !contentValues.some(isOff),
     maxChars: limits.length > 0 ? Math.min(...limits) : DEFAULT_MAX_CHARS,
     environment: envValue(env, "TRACEROOT_ENVIRONMENT") ?? optionEnvironment,
     debug: debugValues.includes(true),

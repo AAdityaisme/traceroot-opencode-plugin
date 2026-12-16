@@ -18,6 +18,12 @@ export const RESUBSCRIBE_DELAY_MS = 250;
  */
 const MAX_SILENCE_MS = 1_000;
 
+/**
+ * OpenCode resumes the turns its last exit interrupted when it starts, before it loads a directory's
+ * plugins. A plugin loaded later than this was added to a running OpenCode instead.
+ */
+const STARTUP_S = 60;
+
 const MAX_SEEN_EVENTS = 4_096;
 const MAX_SESSIONS = 4_096;
 
@@ -58,14 +64,30 @@ export class Capture {
   private hostVersion = "unknown";
   /** When the last subscription closed. */
   private silentSince?: number;
+  /**
+   * Directories the plugin has run in since OpenCode started. A running turn there whose start was
+   * not seen is one that OpenCode resumed. Unset by endStartup().
+   */
+  private sinceStartup?: Set<string> = new Set();
 
   constructor(
     private readonly env: Env,
     readonly log: Logger = new Logger(),
     private readonly sender: Sender = new Sender(log),
     private readonly now: () => number = Date.now,
+    /** Seconds since OpenCode started. */
+    private readonly uptime: () => number = () => process.uptime(),
   ) {
     this.destination = readDestination(env);
+  }
+
+  /**
+   * From now on a running turn whose start was not seen is not taken for a resumed one. Called once
+   * any instance or subscription is gone: the start can then have been missed because tracing was
+   * off or another version ran, and such a turn must stay unsent.
+   */
+  endStartup(): void {
+    this.sinceStartup = undefined;
   }
 
   register(context: HostContext): Cleanup {
@@ -74,6 +96,7 @@ export class Capture {
     const place = this.places.get(key) ?? { key, instances: new Set<Instance>() };
     this.places.set(key, place);
     place.instances.add(instance);
+    if (this.uptime() < STARTUP_S) this.sinceStartup?.add(key);
     this.live += 1;
     this.hostVersion = context.app.version;
     const ignored = ignoredRoutingOptions(context.options ?? {});
@@ -98,6 +121,7 @@ export class Capture {
    */
   private async unregister(instance: Instance): Promise<void> {
     const started = performance.now();
+    this.endStartup();
     this.live -= 1;
     if (this.live === 0) {
       this.forgetUnheardTurns();
@@ -187,6 +211,7 @@ export class Capture {
   private subscriptionClosed(place: Place): void {
     place.subscriber = undefined;
     place.stop = undefined;
+    this.endStartup();
     if (![...this.places.values()].some((p) => p.stop)) this.silentSince = this.now();
   }
 
@@ -211,7 +236,7 @@ export class Capture {
         if (sessions.size >= MAX_SESSIONS) sessions.delete(sessions.keys().next().value as string);
         sessions.set(sessionID, locationKey(location));
       }
-      const turn = this.turns.handle(event);
+      const turn = this.turns.handle(event, location !== undefined && this.sinceStartup?.has(locationKey(location)));
       const open = typeof sessionID === "string" ? this.turns.openTurn(sessionID) : undefined;
       if (ownRun && location && open) this.noteDirectory(open, locationKey(location));
       if (turn) this.complete(turn);
