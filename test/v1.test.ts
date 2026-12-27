@@ -17,7 +17,7 @@ const fixture = (name: string): Recorded[] =>
     .map((line) => JSON.parse(line) as Recorded);
 
 const DIR = '/home/user/project';
-const ENV = { TRACE_TO_TRACEROOT: 'true', TRACEROOT_API_KEY: 'k' };
+const ENV = { TRACEROOT_ENABLED: 'true', TRACEROOT_API_KEY: 'k' };
 
 function host(env: Record<string, string> = ENV) {
   const turns: ReadableSpan[][] = [];
@@ -683,7 +683,7 @@ describe('OpenCode 1', () => {
   });
 
   it('captures nothing while tracing is off, and survives events it does not know', async () => {
-    const off = host({ ...ENV, TRACE_TO_TRACEROOT: 'false' });
+    const off = host({ ...ENV, TRACEROOT_ENABLED: 'false' });
     await off.open().play(fixture('tools-and-compaction'));
     expect(off.turns).toHaveLength(0);
     const { turns, log, open } = host();

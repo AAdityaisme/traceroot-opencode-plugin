@@ -84,7 +84,7 @@ export function ignoredRoutingOptions(options: Readonly<Record<string, unknown>>
  * Settings for one directory. `optionSets` holds the plugin options of every live
  * plugin instance for that directory. The strictest value wins: anything but a true
  * anywhere turns tracing or content capture off, and the smallest character
- * limit applies. Tracing needs `TRACE_TO_TRACEROOT` set to true and an API key. Options can
+ * limit applies. Tracing needs `TRACEROOT_ENABLED` set to true and an API key. Options can
  * only turn it off, because a repository's opencode.json can set them.
  */
 export function resolveSettings(
@@ -108,7 +108,7 @@ export function resolveSettings(
 
   return {
     enabled:
-      hasKey && flag(env.TRACE_TO_TRACEROOT) === true && !optionSets.some((o) => isOff(o.enabled)),
+      hasKey && flag(env.TRACEROOT_ENABLED) === true && !optionSets.some((o) => isOff(o.enabled)),
     captureContent: !contentValues.some(isOff),
     maxChars: limits.length > 0 ? Math.min(...limits) : DEFAULT_MAX_CHARS,
     environment: envValue(env, 'TRACEROOT_ENVIRONMENT') ?? optionEnvironment,

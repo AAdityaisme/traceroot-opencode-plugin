@@ -35,7 +35,7 @@ Tracing is opt-in. Set the following environment variables before starting OpenC
 
 | Variable                    | Required | Description                                                                                                |
 | --------------------------- | -------- | ---------------------------------------------------------------------------------------------------------- |
-| `TRACE_TO_TRACEROOT`        | Yes      | Set to `true` to enable tracing.                                                                           |
+| `TRACEROOT_ENABLED`         | Yes      | Set to `true` to enable tracing.                                                                           |
 | `TRACEROOT_API_KEY`         | Yes      | Your traceroot API key. Find it at [app.traceroot.ai](https://app.traceroot.ai) under Settings > API Keys. |
 | `TRACEROOT_HOST_URL`        | No       | traceroot base URL. Defaults to the hosted service. Set this only when self-hosting.                       |
 | `TRACEROOT_CAPTURE_CONTENT` | No       | Set to `false` to leave out prompts, model text, tool input and output, and error messages. On by default. |
@@ -43,7 +43,7 @@ Tracing is opt-in. Set the following environment variables before starting OpenC
 Example (add to `~/.zshrc`, `~/.bashrc`, or your shell profile):
 
 ```bash
-export TRACE_TO_TRACEROOT=true
+export TRACEROOT_ENABLED=true
 export TRACEROOT_API_KEY="tr-..."
 # Optional: only needed for self-hosted deployments
 # export TRACEROOT_HOST_URL="https://your-traceroot.example.com"

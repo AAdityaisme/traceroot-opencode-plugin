@@ -37,7 +37,7 @@ describe('recorded OpenCode 2.5.0 sessions', () => {
           return sent.push(spans) > 0;
         }
       })(new Logger(() => {}));
-      const env = { TRACE_TO_TRACEROOT: 'true', TRACEROOT_API_KEY: 'k' };
+      const env = { TRACEROOT_ENABLED: 'true', TRACEROOT_API_KEY: 'k' };
       const capture = new Capture(env, new Logger(() => {}), sender);
       const context: HostContext = {
         app: { version: '2.5.0' },
