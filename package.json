@@ -1,25 +1,19 @@
 {
   "name": "@traceroot-ai/opencode-plugin",
   "version": "0.1.0",
-  "description": "traceroot plugin for OpenCode. Automatic OpenTelemetry tracing of OpenCode sessions, turns, LLM calls, and tool executions to traceroot.",
+  "description": "Trace OpenCode sessions to traceroot",
   "license": "Apache-2.0",
   "type": "module",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/traceroot-ai/traceroot-opencode-plugin.git"
   },
-  "homepage": "https://traceroot.ai",
-  "bugs": {
-    "url": "https://github.com/traceroot-ai/traceroot-opencode-plugin/issues"
-  },
   "keywords": [
-    "traceroot",
-    "llm",
-    "observability",
-    "opentelemetry",
     "opencode",
     "opencode-plugin",
-    "tracing"
+    "traceroot",
+    "tracing",
+    "opentelemetry"
   ],
   "exports": {
     ".": "./dist/index.js",

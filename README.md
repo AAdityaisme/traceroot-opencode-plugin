@@ -27,8 +27,6 @@ Or add it to the `plugins` list in your `opencode.json` (`plugin` in OpenCode 1)
 }
 ```
 
-Tested with OpenCode 2.5 and OpenCode 1.17 to 1.19, on Linux x64 and macOS arm64.
-
 ---
 
 ## Configuration
