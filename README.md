@@ -2,6 +2,8 @@
 
 [![npm version](https://img.shields.io/npm/v/%40traceroot-ai%2Fopencode-plugin)](https://www.npmjs.com/package/@traceroot-ai/opencode-plugin)
 
+[npm package](https://www.npmjs.com/package/@traceroot-ai/opencode-plugin)
+
 traceroot plugin for [OpenCode](https://opencode.ai) that sends per-turn traces to [traceroot](https://traceroot.ai).
 
 Each OpenCode session is traced with turns, LLM calls, tool executions, token usage, and each turn's outcome.
@@ -13,17 +15,30 @@ Each OpenCode session is traced with turns, LLM calls, tool executions, token us
 Install [@traceroot-ai/opencode-plugin](https://www.npmjs.com/package/@traceroot-ai/opencode-plugin) from npm:
 
 ```bash
-# OpenCode 2
 opencode plugin add @traceroot-ai/opencode-plugin
-# OpenCode 1
-opencode plugin @traceroot-ai/opencode-plugin --global
 ```
 
-Or add it to the `plugins` list in your `opencode.json` (`plugin` in OpenCode 1):
+Or, add it to the `plugins` list in your `opencode.json`:
 
 ```json
 {
   "plugins": ["@traceroot-ai/opencode-plugin"]
+}
+```
+
+### OpenCode 1
+
+OpenCode 1 installs plugins with a different command:
+
+```bash
+opencode plugin @traceroot-ai/opencode-plugin --global
+```
+
+In its `opencode.json`, the list is called `plugin`:
+
+```json
+{
+  "plugin": ["@traceroot-ai/opencode-plugin"]
 }
 ```
 
@@ -49,7 +64,7 @@ export TRACEROOT_API_KEY="tr-..."
 # export TRACEROOT_HOST_URL="https://your-traceroot.example.com"
 ```
 
-Restart OpenCode after setting the variables. OpenCode 2 keeps a background service running between commands, so restart it with `opencode service restart`.
+Restart OpenCode, or open a new terminal session, after setting the variables. OpenCode 2 keeps a background service running between commands, so also run `opencode service restart`.
 
 ---
 
