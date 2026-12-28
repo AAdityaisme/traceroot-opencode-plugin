@@ -77,7 +77,7 @@ function fakeContext(directory: string, options: Record<string, unknown> = {}) {
 }
 
 const env = {
-  TRACE_TO_TRACEROOT: 'true',
+  TRACEROOT_ENABLED: 'true',
   TRACEROOT_API_KEY: 'k',
   TRACEROOT_HOST_URL: 'http://localhost:8000',
 };
@@ -140,7 +140,7 @@ describe('Capture', () => {
   });
 
   it('subscribes nothing without a key or when disabled', () => {
-    for (const e of [{ TRACE_TO_TRACEROOT: 'true' }, { ...env, TRACE_TO_TRACEROOT: 'false' }]) {
+    for (const e of [{ TRACEROOT_ENABLED: 'true' }, { ...env, TRACEROOT_ENABLED: 'false' }]) {
       const ctx = fakeContext('/a', { enabled: true });
       new Capture(e, new Logger(() => {}), new RecordingSender()).register(ctx.context);
       expect(ctx.live()).toHaveLength(0);

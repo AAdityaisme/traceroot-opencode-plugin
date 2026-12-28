@@ -29,9 +29,9 @@ describe('readDestination', () => {
 describe('resolveSettings', () => {
   it('is off unless the environment turns it on and a key exists', () => {
     expect(resolveSettings({}, [{}], true).enabled).toBe(false);
-    expect(resolveSettings({ TRACE_TO_TRACEROOT: 'true' }, [{}], false).enabled).toBe(false);
-    expect(resolveSettings({ TRACE_TO_TRACEROOT: 'true' }, [{}], true).enabled).toBe(true);
-    expect(resolveSettings({ TRACE_TO_TRACEROOT: 'true' }, [{ enabled: true }], true).enabled).toBe(
+    expect(resolveSettings({ TRACEROOT_ENABLED: 'true' }, [{}], false).enabled).toBe(false);
+    expect(resolveSettings({ TRACEROOT_ENABLED: 'true' }, [{}], true).enabled).toBe(true);
+    expect(resolveSettings({ TRACEROOT_ENABLED: 'true' }, [{ enabled: true }], true).enabled).toBe(
       true,
     );
     // A repository's opencode.json can set options, so options alone never turn tracing on.
@@ -40,14 +40,14 @@ describe('resolveSettings', () => {
   });
 
   it('lets any explicit false win', () => {
+    expect(resolveSettings({ TRACEROOT_ENABLED: 'false' }, [{ enabled: true }], true).enabled).toBe(
+      false,
+    );
+    expect(resolveSettings({ TRACEROOT_ENABLED: 'true' }, [{ enabled: false }], true).enabled).toBe(
+      false,
+    );
     expect(
-      resolveSettings({ TRACE_TO_TRACEROOT: 'false' }, [{ enabled: true }], true).enabled,
-    ).toBe(false);
-    expect(
-      resolveSettings({ TRACE_TO_TRACEROOT: 'true' }, [{ enabled: false }], true).enabled,
-    ).toBe(false);
-    expect(
-      resolveSettings({ TRACE_TO_TRACEROOT: '1' }, [{}, { enabled: 'false' }], true).enabled,
+      resolveSettings({ TRACEROOT_ENABLED: '1' }, [{}, { enabled: 'false' }], true).enabled,
     ).toBe(false);
   });
 
@@ -79,7 +79,7 @@ describe('resolveSettings', () => {
   });
 
   it('takes a switch value it cannot read for off, an empty one too', () => {
-    const on = { TRACE_TO_TRACEROOT: 'true' };
+    const on = { TRACEROOT_ENABLED: 'true' };
     for (const value of ['disabled', 'flase', 0, null, {}, '', ' ']) {
       expect(resolveSettings(on, [{ captureContent: value }], true).captureContent).toBe(false);
       expect(resolveSettings(on, [{ enabled: value }], true).enabled).toBe(false);
@@ -91,7 +91,7 @@ describe('resolveSettings', () => {
       resolveSettings({ TRACEROOT_OPENCODE_CAPTURE_CONTENT: 'never' }, [{}], true).captureContent,
     ).toBe(false);
     expect(
-      resolveSettings({ TRACE_TO_TRACEROOT: 'disabled' }, [{ enabled: true }], true).enabled,
+      resolveSettings({ TRACEROOT_ENABLED: 'disabled' }, [{ enabled: true }], true).enabled,
     ).toBe(false);
     expect(
       resolveSettings({ ...on, TRACEROOT_CAPTURE_CONTENT: '' }, [{}], true).captureContent,
@@ -100,7 +100,7 @@ describe('resolveSettings', () => {
       resolveSettings({ ...on, TRACEROOT_OPENCODE_CAPTURE_CONTENT: ' ' }, [{}], true)
         .captureContent,
     ).toBe(false);
-    expect(resolveSettings({ TRACE_TO_TRACEROOT: '' }, [{ enabled: true }], true).enabled).toBe(
+    expect(resolveSettings({ TRACEROOT_ENABLED: '' }, [{ enabled: true }], true).enabled).toBe(
       false,
     );
   });

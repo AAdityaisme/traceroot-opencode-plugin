@@ -49,7 +49,7 @@ describe('plugin entry', () => {
   beforeEach(() => {
     process.env = {
       ...saved,
-      TRACE_TO_TRACEROOT: 'true',
+      TRACEROOT_ENABLED: 'true',
       TRACEROOT_API_KEY: 'k',
       TRACEROOT_HOST_URL: 'http://traceroot.test',
     };
